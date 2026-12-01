@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NNN 2026 — Cartes de Balade92 (version légère)
 // @namespace    nnn2026-cartes
-// @version      2.23.2
+// @version      2.23.3
 // @description  Version légère et rapide (images et sons téléchargés une seule fois). Gagne des boosters de cartes illustrées par Balade92 en postant sur le topic No Nut November 2026, ouvre-les et range tes cartes dans un classeur.
 // @match        https://www.jeuxvideo.com/*
 // @noframes
@@ -85,7 +85,8 @@
     return (MEDIA_P[kind] = (async () => {
       let txt = null;
       try { txt = await idbGet(key); } catch (e) { txt = null; }
-      if (!txt) { txt = await mediaDownload(kind); try { await idbPut(key, txt, 'media/' + kind + '-'); } catch (e) {} }
+      if (!txt && kind === 'aud' && typeof toast === 'function') toast('🎵 Téléchargement des musiques (une seule fois)…');
+      if (!txt) { txt = await mediaDownload(kind); if (kind === 'aud' && typeof toast === 'function') toast('🎵 Musiques prêtes !'); try { await idbPut(key, txt, 'media/' + kind + '-'); } catch (e) {} }
       MEDIA[kind] = JSON.parse(txt);
       if (kind === 'aud') AUDM = null;
       const l = document.querySelector('.bb-mediaload'); if (l) l.remove();
@@ -6308,6 +6309,12 @@
     if (!SND.sfx) return;
     try { const d = AUD()[name] || XS.aud[name]; if (!d) return; shotUrls[name] = shotUrls[name] || blobUrl(d); const a = new Audio(shotUrls[name]); a.volume = vol || 0.8; a.play().catch(() => {}); } catch (e) {}
   }
+  // musique bloquée par le navigateur (Safari, iPhone…) : elle démarre au prochain toucher
+  document.addEventListener('pointerdown', () => {
+    if (!SND.music || !scene || !win) return;
+    const a = tracks[realTrack(scene)];
+    if (a && a.paused && !a.ended) { a.play().then(() => fade(a, VOL(realTrack(scene)), 800)).catch(() => {}); }
+  }, true);
   function stopMusic(keepScene) {
     if (!keepScene) scene = null;
     Object.values(tracks).forEach((a) => fade(a, 0, 500, () => a.pause()));
