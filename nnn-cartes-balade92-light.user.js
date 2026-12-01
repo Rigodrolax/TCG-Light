@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NNN 2026 — Cartes de Balade92 (version légère pour téléphone)
 // @namespace    nnn2026-cartes
-// @version      2.23.0
+// @version      2.23.1
 // @description  Version légère (sans les musiques) pour téléphone. Gagne des boosters de cartes illustrées par Balade92 en postant sur le topic No Nut November 2026, ouvre-les et range tes cartes dans un classeur.
 // @match        https://www.jeuxvideo.com/*
 // @noframes
@@ -87,6 +87,7 @@
   const XP_PER_LEVEL = 100;        // 1 booster à chaque niveau, un GIGA booster tous les 5 niveaux
   const XP_GAIN = { onlineWin: 30, onlineLoss: 10, aiWin: 10, aiLoss: 3 };
   const QUESTS_PER_DAY = 3;
+  const IN_APP = typeof GM_info !== 'undefined' && GM_info && GM_info.scriptHandler === 'CartesNNN-Android';   // appli Android (pas de forum)
   const QUEST_POOL = [
     { k: 'win', goal: 2, t: 'Gagne 2 duels' },
     { k: 'play', goal: 3, t: 'Joue 3 duels' },
@@ -627,7 +628,7 @@
   }
 
   function scan() {
-    refreshFab(); return;   // les messages ne donnent plus de boosters : on gagne les boosters en jouant
+    if (IN_APP) { refreshFab(); return; }   // dans l'appli, pas de forum : les boosters se gagnent seulement en jouant
     const me = myPseudo();
     const els = $$('.messageUser, .bloc-message-forum, .jvchat-message');
     if (!els.length) return;
@@ -5703,12 +5704,13 @@
         <div class="bb-count">${totalPacks(s)}<span>booster${totalPacks(s) > 1 ? 's' : ''} à ouvrir</span></div>
         <div class="bb-muted"><b style="color:#fff">Niveau ${lvl}</b> · ${prog}/${XP_PER_LEVEL} XP avant le niveau ${lvl + 1} (${(lvl + 1) % 5 === 0 ? '1 GIGA booster' : '1 booster'})</div>
         <div class="bb-prog"><i style="width:${(prog / XP_PER_LEVEL) * 100}%"></i></div>
+        ${IN_APP ? '' : `<div class="bb-muted">✍️ Messages postés sur JVC : <b style="color:#fff">${(s.posts || 0) % POSTS_PER_BOOSTER}/${POSTS_PER_BOOSTER}</b> avant le prochain booster${me ? '' : ' · <b style="color:#ff8a7a">connecte-toi à JVC pour qu\'ils comptent</b>'}</div>`}
         <div class="bb-quests"><b>🎯 Défis du jour</b> <small class="bb-muted">(1 booster chacun, nouveaux défis à minuit)</small>
           ${(s.quests ? s.quests.list : []).map((q) => `<div class="bb-q${q.done ? ' done' : ''}"><span>${q.done ? '✅' : '⬜'} ${esc(questText(q))}</span><b>${q.n}/${q.goal}</b></div>`).join('')}</div>
         <div class="bb-muted">
           ${complete ? '<br><b style="color:#ffd25a">🏆 Collection complète ! Tes boosters sont gardés pour les prochaines cartes.</b>' : ''}</div>
         <div class="bb-kinds">
-          ${kindBox('normal', 'à chaque niveau et à chaque défi du jour')}
+          ${kindBox('normal', IN_APP ? 'à chaque niveau et à chaque défi du jour' : `à chaque niveau, défi du jour ou ${POSTS_PER_BOOSTER} messages`)}
           ${kindBox('daily', 'offert chaque jour')}
           ${kindBox('giga', 'tous les 5 niveaux')}
         </div>
@@ -5723,7 +5725,7 @@
           <div class="bb-stat"><b>${s.opened}</b><span>boosters ouverts</span></div>
           <div class="bb-stat"><b>${lvl}</b><span>niveau (${s.xp || 0} XP)</span></div>
         </div>
-        <div class="bb-muted">Tu gagnes des boosters en jouant aux duels : chaque duel rapporte de l'expérience (en ligne : ${XP_GAIN.onlineWin} XP si tu gagnes, ${XP_GAIN.onlineLoss} si tu perds ; contre l'ordi ou un bot : ${XP_GAIN.aiWin} XP si tu gagnes, ${XP_GAIN.aiLoss} si tu perds). Chaque niveau (${XP_PER_LEVEL} XP) donne un booster de ${CARDS_PER_BOOSTER} cartes, et tous les 5 niveaux c'est un GIGA booster. Chaque défi du jour réussi rapporte aussi un booster, et le booster quotidien est offert tous les jours.
+        <div class="bb-muted">Tu gagnes des boosters en jouant aux duels : chaque duel rapporte de l'expérience (en ligne : ${XP_GAIN.onlineWin} XP si tu gagnes, ${XP_GAIN.onlineLoss} si tu perds ; contre l'ordi ou un bot : ${XP_GAIN.aiWin} XP si tu gagnes, ${XP_GAIN.aiLoss} si tu perds). Chaque niveau (${XP_PER_LEVEL} XP) donne un booster de ${CARDS_PER_BOOSTER} cartes, et tous les 5 niveaux c'est un GIGA booster. Chaque défi du jour réussi rapporte aussi un booster, et le booster quotidien est offert tous les jours.${IN_APP ? '' : ` Avec le script, chaque tranche de ${POSTS_PER_BOOSTER} messages que tu postes n'importe où sur jeuxvideo.com (18-25, 25-35, tous les forums) te donne aussi un booster, et tous les ${POSTS_PER_GIGA} messages un GIGA booster en plus : ils sont comptés quand ils s'affichent sur ta page.`}
           Chaque carte a ${Math.round(HOLO_RATE * 100)} % de chances de sortir en version brillante, et les cartes ex ⚡ ont ${Math.round(1 / EX_WEIGHT)} fois moins de chances de sortir que les autres.</div>
         ${s.history.length ? `<div class="bb-hist"><div style="color:#fff;font-weight:700;border:0">Derniers boosters</div>${s.history.slice(0, 5).map((x) => `<div>${fmtDate(x.t)} :
           ${x.pulls.map((p) => { const c = byId[p.replace('*', '')]; return c ? `<img src="${esc(c.img)}" class="${p.endsWith('*') ? 'holo' : ''}${c.rarity === 'ex' ? ' ex' : ''}" title="${esc(c.name)}${p.endsWith('*') ? ' (brillante)' : ''}">` : ''; }).join('')}</div>`).join('')}</div>` : ''}
