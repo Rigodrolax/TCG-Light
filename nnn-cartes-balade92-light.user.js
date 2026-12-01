@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NNN 2026 — Cartes de Balade92 (version légère)
 // @namespace    nnn2026-cartes
-// @version      2.23.5
+// @version      2.23.6
 // @description  Version légère et rapide (images et sons téléchargés une seule fois). Gagne des boosters de cartes illustrées par Balade92 en postant sur le topic No Nut November 2026, ouvre-les et range tes cartes dans un classeur.
 // @match        https://www.jeuxvideo.com/*
 // @noframes
@@ -6309,7 +6309,8 @@
     Object.keys(tracks).forEach((n) => { if (n !== real) fade(tracks[n], 0, 700, () => tracks[n].pause()); });
     const a = track(real);
     if ((name === 'ouverture' || name === 'victoire' || name === 'dernier' || name !== 'ambiance') && (prev !== name || a.paused)) a.currentTime = 0;
-    if (a.paused || force) a.play().catch((e) => console.warn('[Cartes NNN] musique bloquée :', real, e && e.message));
+    if (a.paused || force) a.play().then(() => console.info('[Cartes NNN] lecture OK :', real, 'volume', a.volume)).catch((e) => console.warn('[Cartes NNN] musique bloquée :', real, e && e.message));
+    setTimeout(() => console.info('[Cartes NNN] après 2 s :', real, '| en pause :', a.paused, '| position :', a.currentTime.toFixed(1), '| volume :', a.volume.toFixed(2), '| état :', a.readyState, '| erreur :', a.error && a.error.code, '| muet :', a.muted, '| src :', String(a.src).slice(0, 30)), 2000);
     fade(a, VOL(real), name === 'ouverture' || name === 'victoire' ? 400 : 1200);
   }
   const shotUrls = {};
