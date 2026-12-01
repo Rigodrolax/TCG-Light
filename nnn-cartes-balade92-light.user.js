@@ -1,9 +1,10 @@
 // ==UserScript==
 // @name         NNN 2026 — Cartes de Balade92 (version légère pour téléphone)
 // @namespace    nnn2026-cartes
-// @version      2.22.2
+// @version      2.23.0
 // @description  Version légère (sans les musiques) pour téléphone. Gagne des boosters de cartes illustrées par Balade92 en postant sur le topic No Nut November 2026, ouvre-les et range tes cartes dans un classeur.
-// @match        https://www.jeuxvideo.com/forums/*
+// @match        https://www.jeuxvideo.com/*
+// @noframes
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
@@ -82,6 +83,20 @@
     giga:   { n: 5, img: I.booster_giga, name: 'Giga booster', alt: 'Giga booster NNN' },
   };
   const KIND_ORDER = ['giga', 'normal', 'daily'];
+  // Boosters : on les gagne en jouant (plus en postant). Pareil dans le script et dans l'appli.
+  const XP_PER_LEVEL = 100;        // 1 booster à chaque niveau, un GIGA booster tous les 5 niveaux
+  const XP_GAIN = { onlineWin: 30, onlineLoss: 10, aiWin: 10, aiLoss: 3 };
+  const QUESTS_PER_DAY = 3;
+  const QUEST_POOL = [
+    { k: 'win', goal: 2, t: 'Gagne 2 duels' },
+    { k: 'play', goal: 3, t: 'Joue 3 duels' },
+    { k: 'online', goal: 1, t: 'Joue un duel en ligne' },
+    { k: 'onlinewin', goal: 1, t: 'Gagne un duel en ligne' },
+    { k: 'ko', goal: 5, t: 'Mets 5 forumeurs KO' },
+    { k: 'sup', goal: 3, t: 'Joue 3 cartes Dresseur' },
+    { k: 'bot', goal: 1, t: 'Gagne contre un bot' },
+    { k: 'with', goal: 1, t: 'Joue un duel avec {id} dans ton équipe' },
+  ];
   const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
   const dailyReady = (s) => s.lastDaily !== todayKey();
   const countOf = (s, k) => (k === 'normal' ? s.boosters : k === 'giga' ? (s.giga || 0) : dailyReady(s) ? 1 : 0);
@@ -328,7 +343,7 @@
   };
 
   /* ====================================================================== */
-  if (!location.pathname.includes('-' + TOPIC_ID + '-')) return;
+  // le jeu se lance sur toutes les pages de jeuxvideo.com (plus seulement sur le topic NNN)
   // numérotation : cartes visibles d'abord (chaque évolution juste après sa carte de base), cartes cachées ensuite
   function renumberCards() {
     const evoOf = {}; Object.entries(EVOS).forEach(([to, e]) => { (evoOf[e.base] = evoOf[e.base] || []).push(to); });
@@ -391,10 +406,48 @@
     s.giga = s.giga || 0; s.gigaEarned = s.gigaEarned || 0;
     const g = Math.floor((s.posts || 0) / POSTS_PER_GIGA);
     if (g > s.gigaEarned) { s.giga += g - s.gigaEarned; s.gigaEarned = g; }
+    s.xp = s.xp || 0; s.lvlDone = s.lvlDone || 0;
+    if (!s.quests || s.quests.day !== todayKey()) {   // nouveaux défis chaque jour
+      const pool = QUEST_POOL.slice(), list = [];
+      let seed = 0; for (const ch of todayKey() + ':' + (s.install || 0)) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;   // mêmes défis toute la journée
+      const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+      let mine = []; try { mine = Object.keys(s.cards).filter((id) => s.cards[id].n && CB[id] && CB[id].atk && !CB[id].summon && !EVOS[id]); } catch (e) { mine = []; }
+      while (list.length < QUESTS_PER_DAY && pool.length) {
+        const q = pool.splice(Math.floor(rand() * pool.length), 1)[0];
+        if (q.k === 'with') { if (!mine.length) continue; const id = mine.sort()[Math.floor(rand() * mine.length)]; list.push({ k: q.k, goal: q.goal, n: 0, id }); }
+        else list.push({ k: q.k, goal: q.goal, n: 0 });
+      }
+      s.quests = { day: todayKey(), list };
+    }
     if (s.cheat) { s.boosters = (s.boosters || 0) + (s.cheat.conf || 0); delete s.cheat; }   // l'ancien anti-triche est annulé : on rend les boosters
     delete s.vk;
     capFull(s);
     return s;
+  }
+  const questText = (q) => { const p = QUEST_POOL.find((x) => x.k === q.k); return p ? p.t.replace('{id}', q.id && byId[q.id] ? byId[q.id].name : '?') : q.k; };
+  const levelOf = (s) => Math.floor((s.xp || 0) / XP_PER_LEVEL);
+  // fin de duel : expérience, niveaux et défis du jour. Renvoie les messages à afficher.
+  function duelRewards(r) {
+    const msgs = [];
+    update((s) => {
+      normalize(s);
+      const gain = r.online ? (r.won ? XP_GAIN.onlineWin : XP_GAIN.onlineLoss) : (r.won ? XP_GAIN.aiWin : XP_GAIN.aiLoss);
+      s.xp = (s.xp || 0) + gain; msgs.push(`+${gain} XP`);
+      const lv = levelOf(s);
+      while (s.lvlDone < lv) {
+        s.lvlDone++;
+        if (s.lvlDone % 5 === 0) { s.giga = (s.giga || 0) + 1; msgs.push(`⭐ Niveau ${s.lvlDone} : +1 GIGA booster !`); }
+        else { s.boosters = (s.boosters || 0) + 1; msgs.push(`⭐ Niveau ${s.lvlDone} : +1 booster !`); }
+      }
+      (s.quests.list || []).forEach((q) => {
+        if (q.done) return;
+        const add = q.k === 'win' ? +r.won : q.k === 'play' ? 1 : q.k === 'online' ? +r.online : q.k === 'onlinewin' ? +(r.online && r.won) : q.k === 'ko' ? r.kos
+          : q.k === 'sup' ? r.sups : q.k === 'bot' ? +(r.bot && r.won) : q.k === 'with' ? +r.ids.includes(q.id) : 0;
+        q.n = Math.min(q.goal, q.n + add);
+        if (q.n >= q.goal) { q.done = true; s.boosters = (s.boosters || 0) + 1; msgs.push(`🎯 Défi réussi : « ${questText(q)} » → +1 booster !`); }
+      });
+    });
+    return msgs;
   }
   // toutes les cartes qu'on peut tirer dans les boosters sont obtenues : on ne garde qu'un booster de chaque type
   const collectionFull = (s) => CARDS.every((c) => c.hidden || c.exclusive || c.rarity === 'secret' || (s.cards[c.id] && s.cards[c.id].n));
@@ -574,6 +627,7 @@
   }
 
   function scan() {
+    refreshFab(); return;   // les messages ne donnent plus de boosters : on gagne les boosters en jouant
     const me = myPseudo();
     const els = $$('.messageUser, .bloc-message-forum, .jvchat-message');
     if (!els.length) return;
@@ -729,6 +783,12 @@
   .bb-fab.bb-pulse .bb-mini{animation:bb-wiggle 1.2s ease-in-out 3}
   @keyframes bb-wiggle{0%,100%{transform:rotate(0)}25%{transform:rotate(-8deg)}75%{transform:rotate(8deg)}}
 
+  .bb-quests{margin:10px 0 4px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08)}
+  .bb-quests > b{color:#fff}
+  .bb-q{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-top:1px solid rgba(255,255,255,.06);font-size:14px;color:#d8d4e8}
+  .bb-q:first-of-type{border-top:0}
+  .bb-q.done{color:#8ee6a6}
+  .bb-q b{color:#fff;white-space:nowrap}
   .bb-toast{pointer-events:none;position:fixed;left:50%;bottom:30px;transform:translate(-50%,30px);opacity:0;z-index:2147483600;background:#1b1c24;color:#fff;font:600 15px/1.3 ${F};padding:12px 18px;border-radius:10px;box-shadow:0 8px 30px rgba(0,0,0,.5);transition:all .3s;border:1px solid #3a3b48}
   .bb-toast.show{opacity:1;transform:translate(-50%,0)}
   .bb-toast.gold{border-color:#f5b83d;box-shadow:0 0 0 1px #f5b83d,0 8px 30px rgba(0,0,0,.5)}
@@ -1613,10 +1673,10 @@
       f.style.touchAction = 'none';
       document.body.appendChild(f);
     }
-    const prog = s.posts % POSTS_PER_BOOSTER, tot = totalPacks(s);
-    $('.ring', f).setAttribute('stroke-dashoffset', (188.5 * (1 - prog / POSTS_PER_BOOSTER)).toFixed(1));
+    const prog = (s.xp || 0) % XP_PER_LEVEL, tot = totalPacks(s);
+    $('.ring', f).setAttribute('stroke-dashoffset', (188.5 * (1 - prog / XP_PER_LEVEL)).toFixed(1));
     const b = $('.bb-badge', f); b.textContent = tot; b.classList.toggle('zero', tot === 0);
-    f.title = `${tot} booster(s) à ouvrir${dailyReady(s) ? ' (dont le quotidien)' : ''} · prochain booster : ${prog}/${POSTS_PER_BOOSTER} messages`;
+    f.title = `${tot} booster(s) à ouvrir${dailyReady(s) ? ' (dont le quotidien)' : ''} · niveau ${levelOf(s)} : ${prog}/${XP_PER_LEVEL} XP`;
     if (win) renderTabs();
   }
 
@@ -4324,7 +4384,7 @@
     if (bt.loan.length) toast('Cartes prêtées pour ce duel : ' + bt.loan.map(cname).join(', '));
     let st = newDuel(bt, opp, displayPseudo(), vs, (Math.random() * 1e9) | 0);
     const arena = openArena({
-      me, vsName: vs, mode: 'ai',
+      me, vsName: vs, mode: 'ai', bot: !!bot,
       send(mv) { const n = applyMove(st, me, mv); if (n) { st = n; arena.update(st); think(); } },
       rematch() { arena.close(); startAIDuel(loadTeam(), bot); },
       onEnd(won) {   // 1re victoire contre un bot : un booster de 3 cartes
@@ -4897,6 +4957,10 @@
         });
         if (st.P[me].big500) toks.push('big500');
         VLT.tryTokens(toks);
+        { const P0 = st.P[me], ids = [...new Set(P0.team.map((f) => (EVOS[f.id] ? EVOS[f.id].base : f.id)).concat(P0.team.map((f) => f.id)))];
+          const msgs = duelRewards({ won, online: ctl.mode === 'online', bot: !!ctl.bot, kos: opp.filter((f) => f.ko || f.gone).length, sups: P0.sups.filter((x) => x.used).length, ids });
+          if (msgs.length) setTimeout(() => toast(msgs.join(' · '), msgs.length > 1), 900);
+          refreshFab(); }
       }
       (won || spec ? sfx.win : sfx.lose)();
       if (!spec && won) playMusic('victoire'); else if (scene && scene !== 'ambiance') playMusic('ambiance');
@@ -5624,13 +5688,12 @@
   function renderShop(body) {
     const s = load();
     if (collectionFull(s)) body.appendChild(h(`<div class="bb-clown" style="background:rgba(255,210,90,.1);border-color:rgba(255,210,90,.35);color:#ffe7a8">🏆 Tu as toutes les cartes des boosters : tu ne peux garder qu'un booster de chaque type.</div>`));
-    const prog = s.posts % POSTS_PER_BOOSTER;
+    const prog = (s.xp || 0) % XP_PER_LEVEL, lvl = levelOf(s);
     const owned = CARDS.filter((c) => s.cards[c.id] && s.cards[c.id].n).length;
     const total = Object.values(s.cards).reduce((a, c) => a + c.n, 0);
     const holos = Object.values(s.cards).reduce((a, c) => a + c.holo, 0);
     const me = myPseudo();
     const complete = remaining(s).length === 0;
-    const gprog = s.posts % POSTS_PER_GIGA;
     const kindBox = (k, line) => `<div class="bb-kind" data-k="${k}"><img src="${KINDS[k].img}" alt=""><div class="kb"><b>${KINDS[k].name}</b><small>${KINDS[k].n} cartes · ${line}</small>
         <div class="kc">${k === 'daily' ? (dailyReady(s) ? 'Disponible !' : 'Déjà ouvert aujourd\'hui') : `${countOf(s, k)} à ouvrir`}</div>
         <div class="kbtn"><button class="bb-btn gold bb-open" data-k="${k}" ${countOf(s, k) && !complete ? '' : 'disabled'}>Ouvrir</button><button class="bb-btn ghost bb-demo" data-k="${k}" title="Ouverture complète avec une carte ex, sans rien ajouter au classeur">▶ Démo</button></div></div></div>`;
@@ -5638,14 +5701,16 @@
       <div class="bb-pile"></div>
       <div>
         <div class="bb-count">${totalPacks(s)}<span>booster${totalPacks(s) > 1 ? 's' : ''} à ouvrir</span></div>
-        <div class="bb-prog"><i style="width:${(prog / POSTS_PER_BOOSTER) * 100}%"></i></div>
-        <div class="bb-muted">Prochain booster : <b style="color:#fff">${prog}/${POSTS_PER_BOOSTER}</b> messages · prochain giga booster : <b style="color:#fff">${gprog}/${POSTS_PER_GIGA}</b>.
-          ${me ? '' : '<br><b style="color:#ff8a7a">Tu n\'es pas connecté : tes messages ne peuvent pas être comptés.</b>'}
+        <div class="bb-muted"><b style="color:#fff">Niveau ${lvl}</b> · ${prog}/${XP_PER_LEVEL} XP avant le niveau ${lvl + 1} (${(lvl + 1) % 5 === 0 ? '1 GIGA booster' : '1 booster'})</div>
+        <div class="bb-prog"><i style="width:${(prog / XP_PER_LEVEL) * 100}%"></i></div>
+        <div class="bb-quests"><b>🎯 Défis du jour</b> <small class="bb-muted">(1 booster chacun, nouveaux défis à minuit)</small>
+          ${(s.quests ? s.quests.list : []).map((q) => `<div class="bb-q${q.done ? ' done' : ''}"><span>${q.done ? '✅' : '⬜'} ${esc(questText(q))}</span><b>${q.n}/${q.goal}</b></div>`).join('')}</div>
+        <div class="bb-muted">
           ${complete ? '<br><b style="color:#ffd25a">🏆 Collection complète ! Tes boosters sont gardés pour les prochaines cartes.</b>' : ''}</div>
         <div class="bb-kinds">
-          ${kindBox('normal', `tous les ${POSTS_PER_BOOSTER} messages`)}
+          ${kindBox('normal', 'à chaque niveau et à chaque défi du jour')}
           ${kindBox('daily', 'offert chaque jour')}
-          ${kindBox('giga', `tous les ${POSTS_PER_GIGA} messages, en plus`)}
+          ${kindBox('giga', 'tous les 5 niveaux')}
         </div>
         <div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap">
           <button class="bb-btn ghost bb-go">Voir le classeur</button>
@@ -5656,10 +5721,9 @@
           <div class="bb-stat"><b>${holos}</b><span>brillantes</span></div>
           <div class="bb-stat"><b>${CARDS.filter((c) => c.rarity === 'ex').reduce((a, c) => a + ((s.cards[c.id] || {}).n || 0), 0)}</b><span>cartes ex ⚡</span></div>
           <div class="bb-stat"><b>${s.opened}</b><span>boosters ouverts</span></div>
-          <div class="bb-stat"><b>${s.posts}</b><span>messages comptés</span></div>
+          <div class="bb-stat"><b>${lvl}</b><span>niveau (${s.xp || 0} XP)</span></div>
         </div>
-        <div class="bb-muted">Chaque tranche de ${POSTS_PER_BOOSTER} messages que tu postes sur le topic (depuis l'installation du script) te donne un booster de ${CARDS_PER_BOOSTER} cartes, et tous les ${POSTS_PER_GIGA} messages tu reçois en plus un giga booster de ${KINDS.giga.n} cartes. Un booster quotidien de ${KINDS.daily.n} cartes t'attend chaque jour (il ne s'accumule pas : ouvre-le avant minuit). Un booster ne contient que des cartes que tu n'as pas encore : jamais de doublon.
-          Les messages sont comptés quand ils s'affichent sur ta page : après avoir posté, laisse la page se recharger.
+        <div class="bb-muted">Tu gagnes des boosters en jouant aux duels : chaque duel rapporte de l'expérience (en ligne : ${XP_GAIN.onlineWin} XP si tu gagnes, ${XP_GAIN.onlineLoss} si tu perds ; contre l'ordi ou un bot : ${XP_GAIN.aiWin} XP si tu gagnes, ${XP_GAIN.aiLoss} si tu perds). Chaque niveau (${XP_PER_LEVEL} XP) donne un booster de ${CARDS_PER_BOOSTER} cartes, et tous les 5 niveaux c'est un GIGA booster. Chaque défi du jour réussi rapporte aussi un booster, et le booster quotidien est offert tous les jours.
           Chaque carte a ${Math.round(HOLO_RATE * 100)} % de chances de sortir en version brillante, et les cartes ex ⚡ ont ${Math.round(1 / EX_WEIGHT)} fois moins de chances de sortir que les autres.</div>
         ${s.history.length ? `<div class="bb-hist"><div style="color:#fff;font-weight:700;border:0">Derniers boosters</div>${s.history.slice(0, 5).map((x) => `<div>${fmtDate(x.t)} :
           ${x.pulls.map((p) => { const c = byId[p.replace('*', '')]; return c ? `<img src="${esc(c.img)}" class="${p.endsWith('*') ? 'holo' : ''}${c.rarity === 'ex' ? ' ex' : ''}" title="${esc(c.name)}${p.endsWith('*') ? ' (brillante)' : ''}">` : ''; }).join('')}</div>`).join('')}</div>` : ''}
