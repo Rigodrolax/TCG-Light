@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NNN 2026 — Cartes de Balade92 (version légère)
 // @namespace    nnn2026-cartes
-// @version      2.23.3
+// @version      2.23.4
 // @description  Version légère et rapide (images et sons téléchargés une seule fois). Gagne des boosters de cartes illustrées par Balade92 en postant sur le topic No Nut November 2026, ouvre-les et range tes cartes dans un classeur.
 // @match        https://www.jeuxvideo.com/*
 // @noframes
@@ -57,12 +57,17 @@
       o.put(v, k); t.oncomplete = () => res(true); t.onerror = () => res(false); });
   }
   function mediaProgress(kind, got, tot) {
-    if (kind !== 'img') return;
     let el = document.querySelector('.bb-mediaload');
-    if (!el) { el = document.createElement('div'); el.className = 'bb-mediaload'; el.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2147483646;background:#1b1c24;color:#fff;font:600 15px system-ui,sans-serif;padding:18px 22px;border-radius:14px;border:1px solid #3a3b48;box-shadow:0 10px 40px rgba(0,0,0,.6);text-align:center;max-width:86vw'; document.body.appendChild(el); }
-    el.innerHTML = got < 0 ? '⚠️ Impossible de télécharger les cartes.<br><small style="opacity:.75">Vérifie ta connexion puis réessaie.</small>'
-      : `🎴 Téléchargement des cartes… ${Math.round(got / 1048576)} / ${Math.round(tot / 1048576)} Mo<br><small style="opacity:.75">Une seule fois : ensuite le jeu s'ouvre directement.</small>`;
-    if (got < 0) setTimeout(() => el.remove(), 4000);
+    if (!el) {
+      el = document.createElement('div'); el.className = 'bb-mediaload';
+      el.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:rgba(8,8,12,.88);display:flex;align-items:center;justify-content:center;font:600 15px system-ui,sans-serif;color:#fff';
+      el.innerHTML = '<div style="background:#1b1c24;padding:20px 24px;border-radius:14px;border:1px solid #3a3b48;box-shadow:0 10px 40px rgba(0,0,0,.6);text-align:center;width:min(340px,86vw)"><div class="t"></div><div style="height:10px;border-radius:5px;background:#2a2b36;margin:12px 0 8px;overflow:hidden"><i style="display:block;height:100%;width:0;background:linear-gradient(90deg,#7b3fe0,#e04aa0);transition:width .2s"></i></div><small style="opacity:.75">Une seule fois : ensuite le jeu s\'ouvre directement.<br>Ne quitte pas la page pendant le téléchargement.</small></div>';
+      document.body.appendChild(el);
+    }
+    if (got < 0) { el.querySelector('.t').innerHTML = '⚠️ Téléchargement impossible.<br><small style="opacity:.75">Vérifie ta connexion puis rouvre le jeu.</small>'; setTimeout(() => el.remove(), 4000); return; }
+    const step = kind === 'img' ? 1 : 2;
+    el.querySelector('.t').textContent = (kind === 'img' ? '🎴 Téléchargement des cartes' : '🎵 Téléchargement des musiques') + ` (${step}/2)… ${Math.round(got / 1048576)} / ${Math.round(tot / 1048576)} Mo`;
+    el.querySelector('i').style.width = Math.min(100, (got / tot) * 100).toFixed(1) + '%';
   }
   async function mediaDownload(kind) {
     const [file, size] = MEDIA_FILES[kind], url = MEDIA_URL + file;
@@ -85,14 +90,15 @@
     return (MEDIA_P[kind] = (async () => {
       let txt = null;
       try { txt = await idbGet(key); } catch (e) { txt = null; }
-      if (!txt && kind === 'aud' && typeof toast === 'function') toast('🎵 Téléchargement des musiques (une seule fois)…');
-      if (!txt) { txt = await mediaDownload(kind); if (kind === 'aud' && typeof toast === 'function') toast('🎵 Musiques prêtes !'); try { await idbPut(key, txt, 'media/' + kind + '-'); } catch (e) {} }
+      if (!txt) { txt = await mediaDownload(kind); try { await idbPut(key, txt, 'media/' + kind + '-'); } catch (e) {} }
       MEDIA[kind] = JSON.parse(txt);
       if (kind === 'aud') AUDM = null;
-      const l = document.querySelector('.bb-mediaload'); if (l) l.remove();
+      if (kind === 'aud') { const l = document.querySelector('.bb-mediaload'); if (l) l.remove(); }
       return true;
-    })().catch((e) => { MEDIA_P[kind] = null; if (kind === 'img') mediaProgress('img', -1, 0); return false; }));
+    })().catch((e) => { MEDIA_P[kind] = null; mediaProgress(kind, -1, 0); return false; }));
   }
+  // tout (cartes puis musiques) doit être là avant d'ouvrir le jeu
+  async function ensureAll() { const ok = (await ensureMedia('img')) && (await ensureMedia('aud')); if (ok) { const l = document.querySelector('.bb-mediaload'); if (l) l.remove(); } return ok; }
 
   const loadAllImages = () => { if (imgAll || !MEDIA.img) return; imgAll = true; Object.assign(I0, IMAGES()); Object.entries(XS.img || {}).forEach(([id, k]) => { if (I0[k]) I0[id] = I0[k]; }); };
   // Chaque image est convertie une seule fois en URL « blob: » très courte : les écrans (arène, classeur) se reconstruisent sans recopier des Mo de texte
@@ -5283,7 +5289,7 @@
       refreshPanel();
     }
     function showInvite(from, v) {
-      ensureMedia('img');   // on prépare les cartes pendant qu'il lit l'invitation
+      ensureAll();   // on prépare les cartes et les musiques pendant qu'il lit l'invitation
       sfx.pop();
       const box = h(`<div class="bb-invite"><b>⚔️ ${avHtml(v.av, v.pseudo)}${esc(v.pseudo || 'Un joueur')} te défie en ${v.mode === 'maxi' ? 'MAXI DUEL (6 forumeurs + 3 Dresseurs)' : 'duel'} !</b><div class="row"><button class="bb-btn gold">Accepter</button><button class="bb-btn ghost">Refuser</button></div></div>`);
       document.body.appendChild(box);
@@ -5313,7 +5319,7 @@
       if ((d.mode || 'classic') !== loadTeam().mode) { toast(d.mode === 'maxi' ? 'Ce défi est un Maxi Duel : choisis un deck en mode Maxi Duel puis demande-lui de te redéfier.' : 'Ce défi est un duel classique : choisis un deck en mode classique.'); db('PATCH', `duels/${v.duel}`, { status: 'refused' }).catch(() => {}); return; }
       try { await db('PATCH', `duels/${v.duel}`, { status: 'play', ab: myAvatar() }); } catch (e) { toast('Impossible de rejoindre : ' + e.message); return; }
       db('DELETE', `invites/${auth.uid}/${from}`).catch(() => {});
-      if (!(await ensureMedia('img'))) return;
+      if (!(await ensureAll())) return;
       openWin('duel');
       playOnline(v.duel, 'b', d);
     }
@@ -5630,7 +5636,7 @@
         }
         if (!d || current) return;
         toast(`🏆 Tournoi : ton match contre ${me === 'a' ? d.nb : d.na} commence !`, true);
-        if (!(await ensureMedia('img'))) return;
+        if (!(await ensureAll())) return;
         openWin('duel');
         playOnline(did, me, d, { tid: myTour, r: R, k });
       } catch (e) { /* on réessaie */ } finally { tourBusy = false; }
@@ -5682,7 +5688,7 @@
   let win = null, tab = 'shop', page = 0, sortBy = GM_getValue('bb_sort', 'num') === 'count' ? 'num' : GM_getValue('bb_sort', 'num'), filter = 'all', sortMode = false, search = '';
 
   function openWin(t) {
-    if (!MEDIA.img) { ensureMedia('img').then((ok) => { if (ok) openWinNow(t); }); return; }
+    if (!MEDIA.img || !MEDIA.aud) { ensureAll().then((ok) => { if (ok) openWinNow(t); }); return; }
     return openWinNow(t);
   }
   function openWinNow(t) {
