@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NNN 2026 — Cartes de Balade92 (version légère)
 // @namespace    nnn2026-cartes
-// @version      2.23.1
+// @version      2.23.2
 // @description  Version légère et rapide (images et sons téléchargés une seule fois). Gagne des boosters de cartes illustrées par Balade92 en postant sur le topic No Nut November 2026, ouvre-les et range tes cartes dans un classeur.
 // @match        https://www.jeuxvideo.com/*
 // @noframes
